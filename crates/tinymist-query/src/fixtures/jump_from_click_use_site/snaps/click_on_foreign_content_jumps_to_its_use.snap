@@ -1,0 +1,67 @@
+---
+source: crates/tinymist-query/src/jump.rs
+expression: results
+input_file: crates/tinymist-query/src/fixtures/jump_from_click_use_site/preamble.typ
+---
+glyph "𝟏" -> /s1.typ: Let $‸ind_A (x)$ and $pp_t ind = ind$ hold.
+glyph "𝒫\u{fe00}" -> /s1.typ: Let $ind_A (x)$ and $‸pp_t ind = ind$ hold.
+glyph "𝟏" -> /s1.typ: Let $ind_A (x)$ and $pp_t ‸ind = ind$ hold.
+glyph "𝟏" -> /s1.typ: Let $ind_A (x)$ and $pp_t ind = ‸ind$ hold.
+glyph "𝒜\u{fe00}" -> /s1.typ: Also $‸aa x st Var(x) -> Top iid$ and $ind ind$.
+glyph "s" -> /s1.typ: Also $aa x ‸st Var(x) -> Top iid$ and $ind ind$.
+glyph "." -> /s1.typ: Also $aa x ‸st Var(x) -> Top iid$ and $ind ind$.
+glyph "t" -> /s1.typ: Also $aa x ‸st Var(x) -> Top iid$ and $ind ind$.
+glyph "." -> /s1.typ: Also $aa x ‸st Var(x) -> Top iid$ and $ind ind$.
+glyph "V" -> /s1.typ: Also $aa x st ‸Var(x) -> Top iid$ and $ind ind$.
+glyph "a" -> /s1.typ: Also $aa x st ‸Var(x) -> Top iid$ and $ind ind$.
+glyph "r" -> /s1.typ: Also $aa x st ‸Var(x) -> Top iid$ and $ind ind$.
+glyph "𝐓" -> /s1.typ: Also $aa x st Var(x) -> ‸Top iid$ and $ind ind$.
+glyph "𝐨" -> /s1.typ: Also $aa x st Var(x) -> ‸Top iid$ and $ind ind$.
+glyph "𝐩" -> /s1.typ: Also $aa x st Var(x) -> ‸Top iid$ and $ind ind$.
+glyph "i" -> /s1.typ: Also $aa x st Var(x) -> Top ‸iid$ and $ind ind$.
+glyph "i" -> /s1.typ: Also $aa x st Var(x) -> Top ‸iid$ and $ind ind$.
+glyph "d" -> /s1.typ: Also $aa x st Var(x) -> Top ‸iid$ and $ind ind$.
+glyph "𝟏" -> /s1.typ: Also $aa x st Var(x) -> Top iid$ and $‸ind ind$.
+glyph "𝟏" -> /s1.typ: Also $aa x st Var(x) -> Top iid$ and $ind ‸ind$.
+glyph "⟨" -> /s1.typ: $‸ang(x, y) Gal(F, K) #rowmat(i => $a_#i$) restr(f) mid y$
+glyph "," -> /s1.typ: $‸ang(x, y) Gal(F, K) #rowmat(i => $a_#i$) restr(f) mid y$
+glyph "⟩" -> /s1.typ: $‸ang(x, y) Gal(F, K) #rowmat(i => $a_#i$) restr(f) mid y$
+glyph "G" -> /s1.typ: $ang(x, y) ‸Gal(F, K) #rowmat(i => $a_#i$) restr(f) mid y$
+glyph "a" -> /s1.typ: $ang(x, y) ‸Gal(F, K) #rowmat(i => $a_#i$) restr(f) mid y$
+glyph "l" -> /s1.typ: $ang(x, y) ‸Gal(F, K) #rowmat(i => $a_#i$) restr(f) mid y$
+glyph "(" -> /s1.typ: $ang(x, y) ‸Gal(F, K) #rowmat(i => $a_#i$) restr(f) mid y$
+glyph "/" -> /s1.typ: $ang(x, y) ‸Gal(F, K) #rowmat(i => $a_#i$) restr(f) mid y$
+glyph ")" -> /s1.typ: $ang(x, y) ‸Gal(F, K) #rowmat(i => $a_#i$) restr(f) mid y$
+glyph "(" -> /s1.typ: $ang(x, y) Gal(F, K) #‸rowmat(i => $a_#i$) restr(f) mid y$
+glyph "—" -> /s1.typ: $ang(x, y) Gal(F, K) #‸rowmat(i => $a_#i$) restr(f) mid y$
+glyph "—" -> /s1.typ: $ang(x, y) Gal(F, K) #‸rowmat(i => $a_#i$) restr(f) mid y$
+glyph "⋮" -> /s1.typ: $ang(x, y) Gal(F, K) #‸rowmat(i => $a_#i$) restr(f) mid y$
+glyph "—" -> /s1.typ: $ang(x, y) Gal(F, K) #‸rowmat(i => $a_#i$) restr(f) mid y$
+glyph "—" -> /s1.typ: $ang(x, y) Gal(F, K) #‸rowmat(i => $a_#i$) restr(f) mid y$
+glyph ")" -> /s1.typ: $ang(x, y) Gal(F, K) #‸rowmat(i => $a_#i$) restr(f) mid y$
+glyph "|" -> /s1.typ: $ang(x, y) Gal(F, K) #rowmat(i => $a_#i$) ‸restr(f) mid y$
+glyph "|" -> /s1.typ: $ang(x, y) Gal(F, K) #rowmat(i => $a_#i$) restr(f) ‸mid y$
+glyph "T" -> /s1.typ: #‸theorem[Body text with $ind$.]
+glyph "h" -> /s1.typ: #‸theorem[Body text with $ind$.]
+glyph "e" -> /s1.typ: #‸theorem[Body text with $ind$.]
+glyph "o" -> /s1.typ: #‸theorem[Body text with $ind$.]
+glyph "r" -> /s1.typ: #‸theorem[Body text with $ind$.]
+glyph "e" -> /s1.typ: #‸theorem[Body text with $ind$.]
+glyph "m" -> /s1.typ: #‸theorem[Body text with $ind$.]
+glyph "." -> /s1.typ: #‸theorem[Body text with $ind$.]
+glyph " " -> /s1.typ: #‸theorem[Body text with $ind$.]
+glyph "𝟏" -> /s1.typ: #theorem[Body text with $‸ind$.]
+glyph "V" -> /s1.typ: Then $‸Var(X) + Var(Y)$ and $iprod(u, dif v) nrm(x) dif t$ and #hl[marked].
+glyph "a" -> /s1.typ: Then $‸Var(X) + Var(Y)$ and $iprod(u, dif v) nrm(x) dif t$ and #hl[marked].
+glyph "r" -> /s1.typ: Then $‸Var(X) + Var(Y)$ and $iprod(u, dif v) nrm(x) dif t$ and #hl[marked].
+glyph "V" -> /s1.typ: Then $Var(X) + ‸Var(Y)$ and $iprod(u, dif v) nrm(x) dif t$ and #hl[marked].
+glyph "a" -> /s1.typ: Then $Var(X) + ‸Var(Y)$ and $iprod(u, dif v) nrm(x) dif t$ and #hl[marked].
+glyph "r" -> /s1.typ: Then $Var(X) + ‸Var(Y)$ and $iprod(u, dif v) nrm(x) dif t$ and #hl[marked].
+glyph "⟨" -> /s1.typ: Then $Var(X) + Var(Y)$ and $‸iprod(u, dif v) nrm(x) dif t$ and #hl[marked].
+glyph "," -> /s1.typ: Then $Var(X) + Var(Y)$ and $‸iprod(u, dif v) nrm(x) dif t$ and #hl[marked].
+glyph "d" -> /s1.typ: Then $Var(X) + Var(Y)$ and $iprod(u, ‸dif v) nrm(x) dif t$ and #hl[marked].
+glyph "⟩" -> /s1.typ: Then $Var(X) + Var(Y)$ and $‸iprod(u, dif v) nrm(x) dif t$ and #hl[marked].
+glyph "‖" -> /s1.typ: Then $Var(X) + Var(Y)$ and $iprod(u, dif v) ‸nrm(x) dif t$ and #hl[marked].
+glyph "‖" -> /s1.typ: Then $Var(X) + Var(Y)$ and $iprod(u, dif v) ‸nrm(x) dif t$ and #hl[marked].
+glyph "d" -> /s1.typ: Then $Var(X) + Var(Y)$ and $iprod(u, dif v) nrm(x) ‸dif t$ and #hl[marked].
+shape -> /s1.typ: Then $Var(X) + Var(Y)$ and $iprod(u, dif v) nrm(x) dif t$ and #‸hl[marked].

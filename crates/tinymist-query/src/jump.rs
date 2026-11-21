@@ -13,6 +13,10 @@ use typst::{
     visualize::Geometry,
 };
 
+use use_site::UseSites;
+
+mod use_site;
+
 /// Finds a span range from a clicked physical position in a rendered paged
 /// document.
 ///
@@ -22,12 +26,18 @@ use typst::{
 /// Instead of falling through to whatever lies beneath such a hit, the click
 /// snaps to the nearest glyph that can be traced, so that it lands in the
 /// user's document rather than in a package's source.
+///
+/// Content a document pulls in from elsewhere, such as `$ind$` for
+/// `#let ind = math.bold([1])` in a preamble, or `$Var$` for
+/// `#let Var = math.op("Var")`, resolves to where the document uses it rather
+/// than to where it is defined. See [`use_site`] for how the use is found.
 pub fn jump_from_click(
     world: &LspWorld,
     frame: &Frame,
     click: Point,
 ) -> Option<(SourceSpanOffset, SourceSpanOffset)> {
-    match click_hit(world, frame, click) {
+    let sites = UseSites::new(world, frame);
+    match click_hit(world, &sites, frame, Point::zero(), click) {
         ClickHit::Found(range) => Some(range),
         ClickHit::Untraceable | ClickHit::Missed => None,
     }
@@ -44,7 +54,15 @@ enum ClickHit {
     Missed,
 }
 
-fn click_hit(world: &LspWorld, frame: &Frame, click: Point) -> ClickHit {
+/// Hit-tests a click against a frame placed at `origin` on the page, with
+/// `click` relative to the frame.
+fn click_hit(
+    world: &LspWorld,
+    sites: &UseSites,
+    frame: &Frame,
+    origin: Point,
+    click: Point,
+) -> ClickHit {
     // Try to find a link first.
     for (pos, item) in frame.items() {
         if let FrameItem::Link(_dest, size) = item
@@ -60,7 +78,7 @@ fn click_hit(world: &LspWorld, frame: &Frame, click: Point) -> ClickHit {
         match item {
             FrameItem::Group(group) => {
                 // TODO: Handle transformation.
-                match click_hit(world, &group.frame, click - pos) {
+                match click_hit(world, sites, &group.frame, origin + pos, click - pos) {
                     ClickHit::Found(range) => return ClickHit::Found(range),
                     ClickHit::Untraceable => return snap_to_nearest_glyph(world, frame, click),
                     ClickHit::Missed => {}
@@ -76,6 +94,11 @@ fn click_hit(world: &LspWorld, frame: &Frame, click: Point) -> ClickHit {
                         click,
                     ) {
                         let (span, offset) = glyph.span;
+                        let center =
+                            origin + Point::new(pos.x + width / 2.0, pos.y - text.size / 2.0);
+                        if let Some(site) = sites.of_glyph(span, offset, center) {
+                            return ClickHit::Found((site, site));
+                        }
                         if span.is_detached() {
                             return snap_to_nearest_glyph(world, frame, click);
                         }
@@ -97,6 +120,10 @@ fn click_hit(world: &LspWorld, frame: &Frame, click: Point) -> ClickHit {
                     continue;
                 };
                 if is_in_rect(pos, size, click) {
+                    let center = origin + pos + size.to_point() / 2.0;
+                    if let Some(site) = sites.of_area(*span, center) {
+                        return ClickHit::Found((site, site));
+                    }
                     if !is_user_span(*span) {
                         return snap_to_nearest_glyph(world, frame, click);
                     }
@@ -106,6 +133,10 @@ fn click_hit(world: &LspWorld, frame: &Frame, click: Point) -> ClickHit {
             }
 
             FrameItem::Image(_, size, span) if is_in_rect(pos, *size, click) => {
+                let center = origin + pos + size.to_point() / 2.0;
+                if let Some(site) = sites.of_area(*span, center) {
+                    return ClickHit::Found((site, site));
+                }
                 if !is_user_span(*span) {
                     return snap_to_nearest_glyph(world, frame, click);
                 }
@@ -618,6 +649,7 @@ mod tests {
 
     use super::*;
     use crate::tests::*;
+    use typst::{layout::Abs, syntax::FileId};
 
     #[test]
     fn rendered_target_keeps_source_priority_order() {
@@ -777,6 +809,76 @@ mod tests {
         });
     }
 
+    #[test]
+    fn click_on_foreign_content_jumps_to_its_use() {
+        snapshot_testing("jump_from_click_use_site", &|ctx, path| {
+            let source = ctx.source_by_path(&path).unwrap();
+            let TypstDocument::Paged(doc) = ctx.success_doc().unwrap() else {
+                panic!("expected a paged document");
+            };
+            let frame = &doc.pages()[0].frame;
+
+            let mut clicks = vec![];
+            foreign_items(frame, source.id(), Point::zero(), &mut clicks);
+            let results = clicks
+                .into_iter()
+                .map(|(what, click)| {
+                    let landing = jump_from_click(ctx.world(), frame, click)
+                        .map(|(start, _)| describe_landing(ctx.world(), start))
+                        .unwrap_or_else(|| "nothing".into());
+                    format!("{what} -> {landing}")
+                })
+                .join("\n");
+
+            assert_snapshot!(results);
+        });
+    }
+
+    /// Collects the centers of the glyphs and shapes that don't come from
+    /// `home`, labeled by what they show.
+    fn foreign_items(frame: &Frame, home: FileId, origin: Point, out: &mut Vec<(String, Point)>) {
+        for &(pos, ref item) in frame.items() {
+            let mut pos = origin + pos;
+            match item {
+                FrameItem::Group(group) => foreign_items(&group.frame, home, pos, out),
+                FrameItem::Text(text) => {
+                    for glyph in &text.glyphs {
+                        let width = glyph.x_advance.at(text.size);
+                        if glyph.span.0.id() != Some(home) {
+                            let shown = &text.text[glyph.range()];
+                            let center = Point::new(pos.x + width / 2.0, pos.y - text.size / 2.0);
+                            out.push((format!("glyph {shown:?}"), center));
+                        }
+                        pos.x += width;
+                    }
+                }
+                FrameItem::Shape(shape, span) if span.id() != Some(home) => {
+                    // Near the corner, since text may cover the center.
+                    if let Geometry::Rect(size) = shape.geometry {
+                        let inset =
+                            Point::new(size.x.min(Abs::pt(1.0)), size.y.min(Abs::pt(1.0))) / 2.0;
+                        out.push(("shape".into(), pos + inset));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Shows the line of the landing position, with `‸` marking the cursor.
+    fn describe_landing(world: &LspWorld, at: SourceSpanOffset) -> String {
+        let Some(id) = at.span.id() else {
+            return "detached".into();
+        };
+        let source = world.source(id).unwrap();
+        let cursor = source.find(at.span).unwrap().offset() + at.offset;
+        let text = source.text();
+        let start = text[..cursor].rfind('\n').map_or(0, |i| i + 1);
+        let end = text[cursor..].find('\n').map_or(text.len(), |i| cursor + i);
+        let path = id.vpath().get_with_slash();
+        format!("{path}: {}‸{}", &text[start..cursor], &text[cursor..end])
+    }
+
     /// Finds the center of the first glyph with a detached span.
     fn detached_glyph_center(frame: &Frame) -> Option<Point> {
         for &(mut pos, ref item) in frame.items() {
@@ -802,7 +904,7 @@ mod tests {
     }
 
     #[test]
-    fn click_on_untraceable_glyph_snaps_to_user_source() {
+    fn click_on_untraceable_glyph_jumps_to_its_use() {
         snapshot_testing("jump_from_click", &|ctx, path| {
             let source = ctx.source_by_path(&path).unwrap();
             let TypstDocument::Paged(doc) = ctx.success_doc().unwrap() else {
@@ -815,11 +917,7 @@ mod tests {
 
             assert_eq!(start.span.id(), Some(source.id()));
             let node = source.find(start.span).unwrap();
-            assert!(
-                matches!(&source.text()[node.range()], "A" | "B"),
-                "expected a neighbor of the arrow, got {:?}",
-                &source.text()[node.range()]
-            );
+            assert_eq!(&source.text()[node.range()], "to");
         });
     }
 }
