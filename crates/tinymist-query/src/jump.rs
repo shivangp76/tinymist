@@ -4,7 +4,7 @@ use std::{num::NonZeroUsize, ops::Range};
 
 use tinymist_project::LspWorld;
 use tinymist_std::typst::{TypstDocument, TypstPagedDocument};
-use tinymist_world::debug_loc::SourceSpanOffset;
+use tinymist_world::{debug_loc::SourceSpanOffset, vfs::WorkspaceResolver};
 use typst::{
     World,
     introspection::PagedPosition as Position,
@@ -15,18 +15,43 @@ use typst::{
 
 /// Finds a span range from a clicked physical position in a rendered paged
 /// document.
+///
+/// Some hits can't be traced back to where the user wrote them: a glyph with a
+/// detached span (e.g. `sym.arrow.r` wrapped in `math.class` inside a `#let`),
+/// or a background drawn by a package (e.g. the frame of a theorem block).
+/// Instead of falling through to whatever lies beneath such a hit, the click
+/// snaps to the nearest glyph that can be traced, so that it lands in the
+/// user's document rather than in a package's source.
 pub fn jump_from_click(
     world: &LspWorld,
     frame: &Frame,
     click: Point,
 ) -> Option<(SourceSpanOffset, SourceSpanOffset)> {
+    match click_hit(world, frame, click) {
+        ClickHit::Found(range) => Some(range),
+        ClickHit::Untraceable | ClickHit::Missed => None,
+    }
+}
+
+/// The outcome of hit-testing a click against a frame.
+enum ClickHit {
+    /// The click resolved to a span range.
+    Found((SourceSpanOffset, SourceSpanOffset)),
+    /// The click hit an item that can't be traced back to the user's source,
+    /// and no traceable glyph was found nearby.
+    Untraceable,
+    /// The click hit nothing.
+    Missed,
+}
+
+fn click_hit(world: &LspWorld, frame: &Frame, click: Point) -> ClickHit {
     // Try to find a link first.
     for (pos, item) in frame.items() {
         if let FrameItem::Link(_dest, size) = item
             && is_in_rect(*pos, *size, click)
         {
             // todo: url reaction
-            return None;
+            return ClickHit::Missed;
         }
     }
 
@@ -35,8 +60,10 @@ pub fn jump_from_click(
         match item {
             FrameItem::Group(group) => {
                 // TODO: Handle transformation.
-                if let Some(span) = jump_from_click(world, &group.frame, click - pos) {
-                    return Some(span);
+                match click_hit(world, &group.frame, click - pos) {
+                    ClickHit::Found(range) => return ClickHit::Found(range),
+                    ClickHit::Untraceable => return snap_to_nearest_glyph(world, frame, click),
+                    ClickHit::Missed => {}
                 }
             }
 
@@ -48,23 +75,17 @@ pub fn jump_from_click(
                         Size::new(width, text.size),
                         click,
                     ) {
-                        let (span, span_offset) = glyph.span;
-                        let mut span_offset = span_offset as usize;
-                        let Some(id) = span.id() else { continue };
-                        let source = world.source(id).ok()?;
-                        let node = source.find(span)?;
-                        if matches!(node.kind(), SyntaxKind::Text | SyntaxKind::MathText)
-                            && (click.x - pos.x) > width / 2.0
-                        {
-                            span_offset += glyph.range().len();
+                        let (span, offset) = glyph.span;
+                        if span.is_detached() {
+                            return snap_to_nearest_glyph(world, frame, click);
                         }
 
-                        let span_offset = SourceSpanOffset {
-                            span,
-                            offset: span_offset,
+                        let after = (click.x - pos.x) > width / 2.0;
+                        let len = glyph.range().len();
+                        return match glyph_span_offset(world, span, offset, len, after) {
+                            Some(offset) => ClickHit::Found((offset, offset)),
+                            None => ClickHit::Missed,
                         };
-
-                        return Some((span_offset, span_offset));
                     }
 
                     pos.x += width;
@@ -76,21 +97,137 @@ pub fn jump_from_click(
                     continue;
                 };
                 if is_in_rect(pos, size, click) {
+                    if !is_user_span(*span) {
+                        return snap_to_nearest_glyph(world, frame, click);
+                    }
                     let span = (*span).into();
-                    return Some((span, span));
+                    return ClickHit::Found((span, span));
                 }
             }
 
             FrameItem::Image(_, size, span) if is_in_rect(pos, *size, click) => {
+                if !is_user_span(*span) {
+                    return snap_to_nearest_glyph(world, frame, click);
+                }
                 let span = (*span).into();
-                return Some((span, span));
+                return ClickHit::Found((span, span));
             }
 
             _ => {}
         }
     }
 
-    None
+    ClickHit::Missed
+}
+
+/// Whether the span points into a file of the user's project rather than into
+/// a package or nowhere.
+fn is_user_span(span: Span) -> bool {
+    span.id()
+        .is_some_and(|id| !WorkspaceResolver::is_package_file(id))
+}
+
+/// Resolves the position of a glyph in its source, placing the cursor after the
+/// glyph if `after` is set and the glyph comes from literal text.
+fn glyph_span_offset(
+    world: &LspWorld,
+    span: Span,
+    offset: u16,
+    len: usize,
+    after: bool,
+) -> Option<SourceSpanOffset> {
+    let source = world.source(span.id()?).ok()?;
+    let node = source.find(span)?;
+    let mut offset = offset as usize;
+    if after && matches!(node.kind(), SyntaxKind::Text | SyntaxKind::MathText) {
+        offset += len;
+    }
+
+    Some(SourceSpanOffset { span, offset })
+}
+
+/// A traceable glyph near a click.
+struct NearestGlyph {
+    /// Whether the glyph comes from a package, which makes it a worse target
+    /// than any glyph of the user's project.
+    in_package: bool,
+    /// The distance from the click to the glyph's box, in points.
+    distance: f64,
+    /// Whether the glyph lies left of the click.
+    left_of_click: bool,
+    span: Span,
+    offset: u16,
+    len: usize,
+}
+
+impl NearestGlyph {
+    fn is_better_than(&self, other: &Self) -> bool {
+        (self.in_package, self.distance) < (other.in_package, other.distance)
+    }
+}
+
+/// Resolves the click to the traceable glyph in `frame` nearest to it,
+/// preferring glyphs of the user's project over glyphs of packages.
+fn snap_to_nearest_glyph(world: &LspWorld, frame: &Frame, click: Point) -> ClickHit {
+    let mut nearest = None;
+    find_nearest_glyph(frame, click, &mut nearest);
+
+    let Some(glyph) = nearest else {
+        return ClickHit::Untraceable;
+    };
+    let offset = glyph_span_offset(
+        world,
+        glyph.span,
+        glyph.offset,
+        glyph.len,
+        glyph.left_of_click,
+    );
+    match offset {
+        Some(offset) => ClickHit::Found((offset, offset)),
+        None => ClickHit::Untraceable,
+    }
+}
+
+fn find_nearest_glyph(frame: &Frame, click: Point, nearest: &mut Option<NearestGlyph>) {
+    for &(mut pos, ref item) in frame.items() {
+        match item {
+            FrameItem::Group(group) => {
+                // TODO: Handle transformation.
+                find_nearest_glyph(&group.frame, click - pos, nearest);
+            }
+            FrameItem::Text(text) => {
+                for glyph in &text.glyphs {
+                    let width = glyph.x_advance.at(text.size);
+                    let (span, offset) = glyph.span;
+                    if let Some(id) = span.id() {
+                        let (x0, x1) = (pos.x.to_pt(), (pos.x + width).to_pt());
+                        let (y0, y1) = ((pos.y - text.size).to_pt(), pos.y.to_pt());
+                        let (cx, cy) = (click.x.to_pt(), click.y.to_pt());
+                        let dx = (x0 - cx).max(cx - x1).max(0.0);
+                        let dy = (y0 - cy).max(cy - y1).max(0.0);
+
+                        let candidate = NearestGlyph {
+                            in_package: WorkspaceResolver::is_package_file(id),
+                            distance: dx.hypot(dy),
+                            left_of_click: x1 <= cx,
+                            span,
+                            offset,
+                            len: glyph.range().len(),
+                        };
+                        if nearest
+                            .as_ref()
+                            .is_none_or(|best| candidate.is_better_than(best))
+                        {
+                            *nearest = Some(candidate);
+                        }
+                    }
+
+                    pos.x += width;
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 /// Finds the output location in the document for a cursor position.
@@ -637,6 +774,52 @@ mod tests {
             }, {
                 assert_snapshot!(results);
             })
+        });
+    }
+
+    /// Finds the center of the first glyph with a detached span.
+    fn detached_glyph_center(frame: &Frame) -> Option<Point> {
+        for &(mut pos, ref item) in frame.items() {
+            match item {
+                FrameItem::Group(group) => {
+                    if let Some(center) = detached_glyph_center(&group.frame) {
+                        return Some(center + pos);
+                    }
+                }
+                FrameItem::Text(text) => {
+                    for glyph in &text.glyphs {
+                        let width = glyph.x_advance.at(text.size);
+                        if glyph.span.0.is_detached() {
+                            return Some(Point::new(pos.x + width / 2.0, pos.y - text.size / 2.0));
+                        }
+                        pos.x += width;
+                    }
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn click_on_untraceable_glyph_snaps_to_user_source() {
+        snapshot_testing("jump_from_click", &|ctx, path| {
+            let source = ctx.source_by_path(&path).unwrap();
+            let TypstDocument::Paged(doc) = ctx.success_doc().unwrap() else {
+                panic!("expected a paged document");
+            };
+            let frame = &doc.pages()[0].frame;
+
+            let click = detached_glyph_center(frame).expect("a glyph with a detached span");
+            let (start, _) = jump_from_click(ctx.world(), frame, click).expect("a jump target");
+
+            assert_eq!(start.span.id(), Some(source.id()));
+            let node = source.find(start.span).unwrap();
+            assert!(
+                matches!(&source.text()[node.range()], "A" | "B"),
+                "expected a neighbor of the arrow, got {:?}",
+                &source.text()[node.range()]
+            );
         });
     }
 }
