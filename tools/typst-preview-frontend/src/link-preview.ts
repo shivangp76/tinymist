@@ -214,6 +214,10 @@ export class LinkPreview {
     this.target = undefined;
     this.pinned = false;
     this.popover.classList.add("hidden");
+    // The popover lives for the whole session. Release the hidden page bitmap.
+    if (this.canvas.width !== 0) {
+      this.canvas.width = 0;
+    }
   }
 
   private listen(target: EventTarget, type: string, handler: (e: Event) => void) {
