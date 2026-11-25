@@ -111,21 +111,14 @@ impl Fingerprint {
     /// ids.
     #[comemo::memoize]
     pub fn as_svg_id(self, prefix: &'static str) -> String {
-        let fingerprint_lo =
-            base64::engine::general_purpose::STANDARD_NO_PAD.encode(self.lo.to_le_bytes());
-        if self.hi == 0 {
-            return [prefix, &fingerprint_lo].join("");
-        }
-
-        // the possible id in the lower 64 bits.
-        let fingerprint_hi = {
-            let id = self.hi.to_le_bytes();
-            // truncate zero
-            let rev_zero = id.iter().rev().skip_while(|&&b| b == 0).count();
-            let id = &id[..rev_zero];
-            base64::engine::general_purpose::STANDARD_NO_PAD.encode(id)
-        };
-        [prefix, &fingerprint_lo, &fingerprint_hi].join("")
+        let base64 = base64::engine::general_purpose::STANDARD_NO_PAD;
+        let hi = self.hi.to_le_bytes();
+        let hi_len = 8 - self.hi.leading_zeros() as usize / 8;
+        let mut id = String::with_capacity(prefix.len() + 11 + (hi_len * 8).div_ceil(6));
+        id.push_str(prefix);
+        base64.encode_string(self.lo.to_le_bytes(), &mut id);
+        base64.encode_string(&hi[..hi_len], &mut id);
+        id
     }
 }
 
@@ -169,7 +162,7 @@ impl std::hash::Hasher for FingerprintSipHasher {
 
 impl FingerprintHasher for FingerprintSipHasher {
     fn finish_fingerprint(self) -> (Fingerprint, Vec<u8>) {
-        let buffer = self.data.clone();
+        let buffer = self.data;
         let mut inner = FingerprintSipHasherBase::default();
         buffer.hash(&mut inner);
         let hash = inner.finish128();
