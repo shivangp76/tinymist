@@ -36,3 +36,13 @@ pub fn full_current_frame_from_delta(delta_frame: &[u8]) -> Option<Vec<u8>> {
     let payload = delta_frame.strip_prefix(DIFF_V1_PREFIX)?;
     Some([NEW_PREFIX, payload].concat())
 }
+
+/// Relabels an owned initial frame without allocating another document-sized buffer.
+pub(crate) fn make_full_current_frame(frame: &mut Vec<u8>) -> bool {
+    if !frame.starts_with(DIFF_V1_PREFIX) {
+        return false;
+    }
+    frame.drain(NEW_PREFIX.len()..DIFF_V1_PREFIX.len());
+    frame[..NEW_PREFIX.len()].copy_from_slice(NEW_PREFIX);
+    true
+}

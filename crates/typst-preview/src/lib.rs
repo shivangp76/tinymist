@@ -407,7 +407,7 @@ mod tests {
                 let document = TypstDocument::Paged(Arc::new(doc));
                 let mut renderer = IncrSvgDocServer::default();
 
-                let first = renderer.pack_delta(&document);
+                let mut first = renderer.pack_delta(&document);
                 assert!(
                     first.starts_with(protocol::DIFF_V1_PREFIX),
                     "initial preview update should be diff-v1"
@@ -415,6 +415,8 @@ mod tests {
 
                 let current = protocol::full_current_frame_from_delta(&first)
                     .expect("full current can be built from an initial incremental frame");
+                assert!(protocol::make_full_current_frame(&mut first));
+                assert_eq!(first, current);
                 assert!(
                     current.starts_with(protocol::NEW_PREFIX),
                     "full current preview update should use the new, prefix"

@@ -143,16 +143,13 @@ impl RenderActor {
 
     #[typst_macros::time]
     fn render_full(&mut self, document: &TypstDocument) -> Vec<u8> {
-        let mut renderer = Self::new_renderer();
-        let delta = renderer.pack_delta(document);
-        self.renderer = renderer;
-        match protocol::full_current_frame_from_delta(&delta) {
-            Some(frame) => frame,
-            None => {
-                log::warn!("fresh preview renderer did not produce a diff-v1 frame");
-                delta
-            }
+        // Release the previous document's render cache before packing the new one.
+        self.renderer = Self::new_renderer();
+        let mut delta = self.renderer.pack_delta(document);
+        if !protocol::make_full_current_frame(&mut delta) {
+            log::warn!("fresh preview renderer did not produce a diff-v1 frame");
         }
+        delta
     }
 
     #[typst_macros::time]
@@ -327,13 +324,10 @@ impl OutlineRenderActor {
             };
             let data = self.outline(&document).await;
             log::debug!("OutlineRenderActor: sending outline");
-            match serde_json::to_string(&data) {
-                Ok(json) => {
-                    if self
-                        .webview_sender
-                        .send(format!("outline,{json}").into_bytes())
-                        .is_err()
-                    {
+            let mut frame = b"outline,".to_vec();
+            match serde_json::to_writer(&mut frame, &data) {
+                Ok(()) => {
+                    if self.webview_sender.send(frame).is_err() {
                         log::info!("OutlineRenderActor: webview_sender is dropped");
                         break;
                     }
